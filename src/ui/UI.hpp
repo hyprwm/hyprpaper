@@ -24,10 +24,13 @@ class CWallpaperTarget {
     CWallpaperTarget(CWallpaperTarget&)       = delete;
     CWallpaperTarget(CWallpaperTarget&&)      = delete;
 
+    void        update(const std::vector<std::string>& path, Hyprtoolkit::eImageFitMode fitMode, const int timeout, const std::string& order);
+
     std::string m_monitorName, m_lastPath;
 
   private:
     void onRepeatTimer();
+    void setupSlideshow(const std::vector<std::string>& path, Hyprtoolkit::eImageFitMode fitMode, const int timeout, const std::string& order);
 
     class CImagesData;
 
