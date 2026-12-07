@@ -89,11 +89,7 @@ CWallpaperTarget::CWallpaperTarget(SP<Hyprtoolkit::IBackend> backend, SP<Hyprtoo
     m_image->setPositionMode(Hyprtoolkit::IElement::HT_POSITION_ABSOLUTE);
     m_image->setPositionFlag(Hyprtoolkit::IElement::HT_POSITION_FLAG_CENTER, true);
 
-    if (path.size() > 1) {
-        m_imagesData = makeUnique<CImagesData>(fitMode, std::vector<std::string>(path), timeout, order);
-        m_timer =
-            m_backend->addTimer(std::chrono::milliseconds(std::chrono::seconds(m_imagesData->timeout)), [this](ASP<Hyprtoolkit::CTimer> self, void*) { onRepeatTimer(); }, nullptr);
-    }
+    setupSlideshow(path, fitMode, timeout, order);
 
     m_window->m_rootElement->addChild(m_bg);
     m_window->m_rootElement->addChild(m_null);
@@ -122,6 +118,32 @@ CWallpaperTarget::CWallpaperTarget(SP<Hyprtoolkit::IBackend> backend, SP<Hyprtoo
 CWallpaperTarget::~CWallpaperTarget() {
     if (m_timer && !m_timer->passed())
         m_timer->cancel();
+}
+
+void CWallpaperTarget::update(const std::vector<std::string>& path, Hyprtoolkit::eImageFitMode fitMode, const int timeout, const std::string& order) {
+    ASSERT(path.size() > 0);
+
+    if (m_timer && !m_timer->passed())
+        m_timer->cancel();
+
+    m_timer.reset();
+    m_imagesData.reset();
+
+    m_lastPath = path.front();
+
+    // swap the image in place: ht keeps painting the old texture until the new one is ready
+    m_image->rebuild()->path(std::string{m_lastPath})->fitMode(fitMode)->commence();
+
+    setupSlideshow(path, fitMode, timeout, order);
+}
+
+void CWallpaperTarget::setupSlideshow(const std::vector<std::string>& path, Hyprtoolkit::eImageFitMode fitMode, const int timeout, const std::string& order) {
+    if (path.size() <= 1)
+        return;
+
+    m_imagesData = makeUnique<CImagesData>(fitMode, std::vector<std::string>(path), timeout, order);
+    m_timer =
+        m_backend->addTimer(std::chrono::milliseconds(std::chrono::seconds(m_imagesData->timeout)), [this](ASP<Hyprtoolkit::CTimer> self, void*) { onRepeatTimer(); }, nullptr);
 }
 
 void CWallpaperTarget::onRepeatTimer() {
@@ -238,9 +260,15 @@ void CUI::targetChanged(const SP<Hyprtoolkit::IOutput>& mon) {
         return;
     }
 
-    std::erase_if(m_targets, [&mon](const auto& e) { return e->m_monitorName == mon->port(); });
+    const auto& SETTING  = TARGET->get();
+    const auto  EXISTING = std::ranges::find_if(m_targets, [&mon](const auto& e) { return e->m_monitorName == mon->port(); });
 
-    m_targets.emplace_back(makeShared<CWallpaperTarget>(m_backend, mon, TARGET->get().paths, toFitMode(TARGET->get().fitMode), TARGET->get().timeout, TARGET->get().order));
+    if (EXISTING != m_targets.end()) {
+        (*EXISTING)->update(SETTING.paths, toFitMode(SETTING.fitMode), SETTING.timeout, SETTING.order);
+        return;
+    }
+
+    m_targets.emplace_back(makeShared<CWallpaperTarget>(m_backend, mon, SETTING.paths, toFitMode(SETTING.fitMode), SETTING.timeout, SETTING.order));
 }
 
 const std::vector<SP<CWallpaperTarget>>& CUI::targets() {
